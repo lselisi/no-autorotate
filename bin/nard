@@ -1,0 +1,115 @@
+#!/system/bin/sh
+# keep the values in RULES at their targets
+
+MODDIR=$(cd "${0%/*}/.." && pwd)
+. "$MODDIR/bin/common.sh"
+
+nar_init
+
+if ! nar_resolve_settings; then
+    nar_log "no settings command"
+    exit 1
+fi
+
+if ! nar_lock_instance; then
+    exit 0
+fi
+trap 'rm -f "$NF_PID"' EXIT
+trap 'exit 0' HUP INT TERM
+
+if ! nar_wait_system; then
+    nar_log "settings not ready"
+    exit 1
+fi
+
+nar_poll_loop() {
+    nar_log "poll ${INTERVAL}s"
+    while :; do
+        sleep "$INTERVAL"
+        nar_load
+        [ "$ENABLED" = 1 ] || return 0
+        [ "$PAUSE_UNTIL" -gt "$(nar_now)" ] && return 0
+        nar_apply_rules
+    done
+}
+
+nar_watch_loop() {
+    if [ -z "${INOTIFYD:-}" ] && ! nar_resolve_inotifyd; then
+        nar_log "no inotifyd"
+        return 1
+    fi
+    _watch=""
+    for _d in "$USERS_ROOT"/*; do
+        case ${_d##*/} in ''|*[!0-9]*) continue ;; esac
+        [ -d "$_d" ] && _watch="$_watch $_d:cmw"
+    done
+    if [ -z "$_watch" ]; then
+        nar_log "no user settings dir"
+        return 1
+    fi
+    nar_log "watch:$_watch"
+    _t0=$(nar_now)
+    # shellcheck disable=SC2086
+    $INOTIFYD "$NF_MODDIR/bin/nar-event" $_watch >/dev/null 2>&1
+    _rc=$?
+    _cost=$(( $(nar_now) - _t0 ))
+    nar_log "inotifyd rc=$_rc ${_cost}s"
+    if [ "$_cost" -lt 3 ]; then
+        sleep 3
+        return 1
+    fi
+    sleep 1
+    return 0
+}
+
+nar_log "start MODE=$MODE BACKEND=$BACKEND INTERVAL=${INTERVAL}s"
+_in_fail=0
+
+while :; do
+    nar_load
+    [ "$ENABLED" = 1 ] || { nar_log "ENABLED=0"; break; }
+
+    _now=$(nar_now)
+    if [ "$PAUSE_UNTIL" -gt "$_now" ]; then
+        _rem=$((PAUSE_UNTIL - _now))
+        [ "$_rem" -gt 300 ] && _rem=300
+        nar_log "pause ${_rem}s"
+        sleep "$_rem"
+        continue
+    fi
+    if [ "$PAUSE_UNTIL" -gt 0 ]; then
+        PAUSE_UNTIL=0
+        nar_conf_set PAUSE_UNTIL 0
+        nar_log "resume"
+    fi
+
+    nar_apply_rules
+    [ "$MODE" = once ] && { nar_log "once done"; break; }
+
+    case $BACKEND in
+        poll)
+            nar_poll_loop
+            ;;
+        inotify)
+            nar_resolve_inotifyd && nar_watch_loop || nar_poll_loop
+            ;;
+        *)
+            if nar_resolve_inotifyd; then
+                if nar_watch_loop; then
+                    _in_fail=0
+                else
+                    _in_fail=$((_in_fail + 1))
+                fi
+                if [ "$_in_fail" -ge 2 ]; then
+                    nar_log "inotify not usable, polling"
+                    _in_fail=0
+                    nar_poll_loop
+                fi
+            else
+                nar_poll_loop
+            fi
+            ;;
+    esac
+done
+
+nar_log "exit"

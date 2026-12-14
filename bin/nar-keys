@@ -1,0 +1,79 @@
+#!/system/bin/sh
+# volume key console: + toggles the lock, - ends the script
+
+MODDIR=$(cd "${0%/*}/.." && pwd)
+. "$MODDIR/bin/common.sh"
+
+say() { printf '%s\n' "$*"; }
+
+nar_init
+nar_resolve_settings || { say "找不到 settings 命令"; exit 1; }
+
+GE=$(command -v getevent 2>/dev/null)
+[ -n "$GE" ] || GE=/system/bin/getevent
+[ -x "$GE" ] || { say "找不到 getevent"; exit 1; }
+
+hint() { say "  [音量+] 开/关锁定    [音量-] 结束"; }
+
+state() {
+    if [ "$ENABLED" = 1 ]; then
+        if nar_daemon_pid >/dev/null 2>&1; then
+            say "锁定:开   自动旋转被压回关   守护运行中(pid $_p)"
+        else
+            say "锁定:开   自动旋转被压回关   守护没在跑(按音量+重开)"
+        fi
+    else
+        say "锁定:关   自动旋转由你自己决定   守护已停"
+    fi
+}
+
+toggle() {
+    if [ "$ENABLED" = 1 ]; then
+        nar_conf_set ENABLED 0
+        nar_load
+        nar_stop_daemon
+        say "→ 锁定已关闭:自动旋转现在可以打开"
+    else
+        nar_conf_set ENABLED 1
+        nar_load
+        rm -f "$NF_FREE"
+        if nar_start_daemon; then
+            nar_apply_rules
+            say "→ 锁定已开启:自动旋转已关掉,再打开会被压回"
+        else
+            say "→ 锁定已开启,但守护没起来,看 $NF_OUT"
+        fi
+    fi
+    state
+}
+
+say "No Auto-Rotate 配置页"
+hint
+state
+
+_n=0
+while :; do
+    _ev=$("$GE" -q -c 1 -l 2>/dev/null)
+    case $_ev in
+        *KEY_VOLUMEDOWN*DOWN*)
+            say ""
+            say "已结束。KSU 的执行页面要点右下角 ✕ 关闭,脚本没法替你关。"
+            exit 0
+            ;;
+        *KEY_VOLUMEUP*DOWN*)
+            say ""
+            toggle
+            hint
+            ;;
+        '')
+            _n=$((_n + 1))
+            if [ "$_n" -ge 20 ]; then
+                say "读不到按键事件,退出"
+                exit 1
+            fi
+            sleep 1
+            ;;
+        *)
+            ;;
+    esac
+done

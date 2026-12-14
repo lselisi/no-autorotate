@@ -1,0 +1,261 @@
+#!/system/bin/sh
+# command line control, changes take effect immediately
+
+MODDIR=$(cd "${0%/*}/.." && pwd)
+. "$MODDIR/bin/common.sh"
+
+nar_init
+nar_resolve_settings
+NAR="$NF_MODDIR/bin/narctl"
+
+say() { printf '%s\n' "$*"; }
+
+usage() {
+    say "no-autorotate 控制台   $NF_MODDIR"
+    say ""
+    say "用法: narctl <命令> [参数]"
+    say ""
+    say "  status                看状态(默认)"
+    say "  keys                  音量键界面: 音量+ 切换, 音量- 结束"
+    say "  on | off              开启 / 关闭锁定,立即生效"
+    say "  toggle                在 on / off 之间切换"
+    say "  mode lock|once        lock=持续锁定  once=开机设一次就撒手"
+    say "  interval <秒>         轮询间隔 1~300(只在没有 inotifyd 时用得到)"
+    say "  backend auto|inotify|poll"
+    say "  pause <分钟>          临时解锁 N 分钟,到点自动恢复锁定"
+    say "  resume                立刻恢复锁定"
+    say "  apply                 马上把 RULES 写一遍并重启守护"
+    say "  log on|off|show|clear 日志(默认关)"
+    say "  help"
+    say ""
+    say "例: su -c \"sh $NAR\" pause 10"
+}
+
+daemon_text() {
+    _p=$(nar_daemon_pid) || { printf '未运行'; return 0; }
+    printf '运行中 (pid %s)' "$_p"
+}
+
+do_status() {
+    nar_load
+    say "模块    $NF_MODDIR"
+    say "守护    $(daemon_text)"
+    say "配置    ENABLED=$ENABLED  MODE=$MODE  BACKEND=$BACKEND  INTERVAL=${INTERVAL}s"
+    _now=$(nar_now)
+    if [ "$PAUSE_UNTIL" -gt "$_now" ]; then
+        say "暂停    还剩 $(( (PAUSE_UNTIL - _now + 59) / 60 )) 分钟"
+    else
+        say "暂停    无"
+    fi
+    say "日志    LOG=$LOG"
+    for _r in $RULES; do
+        case $_r in *=*) ;; *) continue ;; esac
+        _k=${_r%%=*}
+        _want=${_r#*=}
+        _ns=${_k%%:*}
+        _key=${_k#*:}
+        _cur=$(nar_settings_get "$_ns" "$_key" 2>/dev/null)
+        if [ "$_cur" = "$_want" ]; then
+            say "设置    $_ns:$_key = ${_cur:-?}  (目标 $_want)  已锁"
+        else
+            say "设置    $_ns:$_key = ${_cur:-?}  (目标 $_want)  待修正"
+        fi
+    done
+}
+
+start_daemon() {
+    if nar_daemon_pid >/dev/null 2>&1; then
+        say "守护已在运行 (pid $_p)"
+        return 0
+    fi
+    if nar_start_daemon; then
+        say "守护已启动 (pid $_p)"
+        return 0
+    fi
+    say "守护没起来,看 $NF_OUT:"
+    tail -n 20 "$NF_OUT" 2>/dev/null
+    return 1
+}
+
+stop_daemon() {
+    if nar_daemon_pid >/dev/null 2>&1; then
+        _k=$_p
+        nar_stop_daemon
+        say "守护已停止 (pid $_k)"
+    else
+        nar_stop_daemon
+    fi
+}
+
+restart_daemon() {
+    stop_daemon
+    nar_load
+    if [ "$ENABLED" != 1 ]; then
+        say "不启动守护(ENABLED=0)"
+        return 0
+    fi
+    if [ "$MODE" = once ]; then
+        say "MODE=once:现在写一次,不常驻"
+        nar_apply_rules
+        return 0
+    fi
+    start_daemon
+}
+
+cmd=${1:-status}
+[ $# -gt 0 ] && shift
+
+case $cmd in
+    status|st)
+        do_status
+        ;;
+    keys|ui)
+        exec /system/bin/sh "$NF_MODDIR/bin/nar-keys"
+        ;;
+    on)
+        nar_conf_set ENABLED 1
+        nar_load
+        say "锁定已开启"
+        restart_daemon
+        do_status
+        ;;
+    off)
+        nar_conf_set ENABLED 0
+        nar_load
+        stop_daemon
+        say "锁定已关闭(设置值保持不动,现在可以随便开自动旋转)"
+        do_status
+        ;;
+    toggle)
+        if [ "$ENABLED" = 1 ]; then
+            nar_conf_set ENABLED 0
+            nar_load
+            stop_daemon
+            say "已关闭锁定"
+        else
+            nar_conf_set ENABLED 1
+            nar_load
+            say "已开启锁定"
+            restart_daemon
+        fi
+        do_status
+        ;;
+    mode)
+        case ${1:-} in
+            lock|once)
+                nar_conf_set MODE "$1"
+                nar_load
+                say "MODE=$MODE"
+                restart_daemon
+                do_status
+                ;;
+            *)
+                say "用法: narctl mode lock|once"
+                exit 1
+                ;;
+        esac
+        ;;
+    interval)
+        case ${1:-} in
+            ''|*[!0-9]*)
+                say "用法: narctl interval <秒>   (1~300)"
+                exit 1
+                ;;
+        esac
+        _v=$1
+        [ "$_v" -lt 1 ] && _v=1
+        [ "$_v" -gt 300 ] && _v=300
+        nar_conf_set INTERVAL "$_v"
+        nar_load
+        say "INTERVAL=${INTERVAL}s"
+        restart_daemon
+        ;;
+    backend)
+        case ${1:-} in
+            auto|inotify|poll)
+                nar_conf_set BACKEND "$1"
+                nar_load
+                say "BACKEND=$BACKEND"
+                restart_daemon
+                do_status
+                ;;
+            *)
+                say "用法: narctl backend auto|inotify|poll"
+                exit 1
+                ;;
+        esac
+        ;;
+    pause)
+        _min=${1:-10}
+        case $_min in ''|*[!0-9]*) _min=10 ;; esac
+        [ "$_min" -lt 1 ] && _min=1
+        _until=$(( $(nar_now) + _min * 60 ))
+        nar_conf_set ENABLED 1
+        nar_conf_set PAUSE_UNTIL "$_until"
+        nar_load
+        for _r in $RULES; do
+            case $_r in *=*) ;; *) continue ;; esac
+            _k=${_r%%=*}
+            _ns=${_k%%:*}
+            _key=${_k#*:}
+            nar_settings_put "$_ns" "$_key" 1
+        done
+        say "临时解锁 ${_min} 分钟,到点自动锁回"
+        restart_daemon
+        ;;
+    resume)
+        nar_conf_set PAUSE_UNTIL 0
+        nar_load
+        nar_apply_rules
+        say "已恢复锁定"
+        restart_daemon
+        do_status
+        ;;
+    apply)
+        nar_load
+        nar_apply_rules
+        say "已写一遍 RULES"
+        restart_daemon
+        do_status
+        ;;
+    log)
+        case ${1:-} in
+            on)
+                nar_conf_set LOG 1
+                nar_load
+                say "日志已开: $NF_LOG"
+                restart_daemon
+                ;;
+            off)
+                nar_conf_set LOG 0
+                nar_load
+                rm -f "$NF_LOG" 2>/dev/null
+                say "日志已关"
+                restart_daemon
+                ;;
+            show)
+                if [ -f "$NF_LOG" ]; then
+                    tail -n 80 "$NF_LOG"
+                else
+                    say "(还没有日志)"
+                fi
+                ;;
+            clear)
+                : >"$NF_LOG" 2>/dev/null
+                say "日志已清空"
+                ;;
+            *)
+                say "用法: narctl log on|off|show|clear"
+                exit 1
+                ;;
+        esac
+        ;;
+    help|-h|--help|h)
+        usage
+        ;;
+    *)
+        say "未知命令: $cmd"
+        usage
+        exit 1
+        ;;
+esac

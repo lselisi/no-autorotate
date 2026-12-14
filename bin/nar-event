@@ -1,0 +1,36 @@
+#!/system/bin/sh
+# inotifyd callback
+
+MODDIR=$(cd "${0%/*}/.." && pwd)
+. "$MODDIR/bin/common.sh"
+
+# toybox: <mask> <dir> <name>; others: <dir> <name> <mask>
+_name=
+for _a in "$@"; do
+    case $_a in *settings_*.xml*) _name=$_a ;; esac
+done
+[ -n "$_name" ] || exit 0
+
+nar_init
+[ "$ENABLED" = 1 ] || exit 0
+[ "$PAUSE_UNTIL" -gt "$(nar_now)" ] && exit 0
+nar_resolve_settings || exit 0
+
+_lf=$NF_RUN/.last_fix
+if [ -f "$_lf" ]; then
+    _l=$(cat "$_lf" 2>/dev/null)
+    case $_l in
+        ''|*[!0-9]*) ;;
+        *) [ $(( $(nar_now) - _l )) -le 1 ] && sleep 1 ;;
+    esac
+fi
+
+# the event can arrive before AtomicFile renames the new file
+sleep 0.2
+nar_apply_rules
+if [ "$NAR_FIXED" = 0 ]; then
+    sleep 0.4
+    nar_apply_rules
+fi
+[ "$NAR_FIXED" = 1 ] && nar_now >"$_lf" 2>/dev/null
+exit 0

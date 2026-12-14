@@ -1,0 +1,169 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>No Auto-Rotate</title>
+<style>
+:root {
+  --bg:#f2f2f7; --card:#fff; --fg:#1c1c1e; --muted:#6e6e73; --line:#e2e2e7;
+  --on:#167c3c; --onbg:#e3f4e9; --off:#b04a22; --offbg:#faeae2; --accent:#2f6fed;
+}
+@media (prefers-color-scheme:dark) {
+  :root { --bg:#111113; --card:#1c1c1f; --fg:#f2f2f7; --muted:#9a9aa2; --line:#2e2e33;
+          --on:#6fd997; --onbg:#16311f; --off:#eea27d; --offbg:#38200f; --accent:#7fa8ff; }
+}
+* { box-sizing:border-box; }
+body { margin:0; background:var(--bg); color:var(--fg);
+  font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,"Noto Sans SC",sans-serif; }
+main { max-width:520px; margin:0 auto; padding:26px 16px 48px; }
+h1 { font-size:23px; margin:0 0 2px; }
+.sub { color:var(--muted); font-size:14px; margin:0 0 22px; }
+.card { background:var(--card); border:1px solid var(--line); border-radius:16px; padding:18px; }
+.state { display:flex; justify-content:space-between; align-items:center; }
+.state .k { font-size:18px; font-weight:600; }
+.pill { display:inline-flex; align-items:center; gap:8px; padding:5px 13px; border-radius:999px;
+  font-size:14px; font-weight:600; }
+.pill.on { color:var(--on); background:var(--onbg); }
+.pill.off { color:var(--off); background:var(--offbg); }
+.dot { width:8px; height:8px; border-radius:50%; background:currentColor; }
+.facts { margin:16px 0 0; padding:0; border-top:1px solid var(--line); }
+.facts div { display:flex; justify-content:space-between; gap:16px; padding:10px 0; border-bottom:1px solid var(--line); }
+.facts dt { color:var(--muted); font-size:14px; }
+.facts dd { margin:0; font-size:14px; text-align:right; font-variant-numeric:tabular-nums; }
+.actions { display:flex; gap:10px; margin-top:16px; }
+button { flex:1; appearance:none; border:1px solid transparent; border-radius:12px; padding:12px;
+  font:inherit; font-weight:600; cursor:pointer; }
+#toggle { background:var(--accent); color:#fff; }
+#toggle.off { background:transparent; color:var(--accent); border-color:var(--accent); }
+button.ghost { flex:0 0 auto; background:transparent; color:var(--muted); border-color:var(--line); }
+button:disabled { opacity:.5; }
+.err { color:var(--off); font-size:13px; margin:12px 0 0; white-space:pre-wrap; }
+details { margin-top:14px; }
+summary { color:var(--muted); font-size:13px; cursor:pointer; }
+pre { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:12px;
+  font-size:12px; line-height:1.5; overflow-x:auto; white-space:pre-wrap; word-break:break-all; color:var(--muted); }
+.nope { margin-top:24px; padding:14px; border-radius:12px; background:var(--card); color:var(--muted); font-size:14px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>No Auto-Rotate</h1>
+  <p class="sub">自动旋转开关的锁</p>
+
+  <section class="card">
+    <div class="state">
+      <span class="k">锁定</span>
+      <span class="pill off" id="pill"><i class="dot"></i><span id="stateText">读取中</span></span>
+    </div>
+
+    <dl class="facts">
+      <div><dt>accelerometer_rotation</dt><dd id="value">—</dd></div>
+      <div><dt>守护进程</dt><dd id="daemon">—</dd></div>
+      <div><dt>模式</dt><dd id="mode">—</dd></div>
+    </dl>
+
+    <div class="actions">
+      <button id="toggle" disabled>读取中</button>
+      <button id="reload" class="ghost">刷新</button>
+    </div>
+    <p class="err" id="err" hidden></p>
+  </section>
+
+  <details>
+    <summary>narctl status</summary>
+    <pre id="raw">—</pre>
+  </details>
+
+  <div class="nope" id="nope" hidden>
+    这个页面要从 KernelSU 的模块页进入，直接当网页打开没法执行命令。
+  </div>
+</main>
+
+<script>
+(function () {
+  var nope = document.getElementById("nope");
+  if (typeof ksu === "undefined" || typeof ksu.exec !== "function") {
+    nope.hidden = false;
+    document.querySelector(".card").hidden = true;
+    return;
+  }
+
+  var DIR = "/data/adb/modules/no-autorotate";
+  try {
+    var info = JSON.parse(ksu.moduleInfo() || "{}");
+    if (info.moduleDir) DIR = info.moduleDir;
+  } catch (e) {}
+
+  var $ = function (id) { return document.getElementById(id); };
+  var pill = $("pill"), stateText = $("stateText"), toggle = $("toggle");
+  var enabled = null, busy = false;
+
+  function cmd(args) {
+    return "sh '" + DIR + "/bin/narctl' " + args;
+  }
+
+  function showError(msg) {
+    var el = $("err");
+    el.hidden = !msg;
+    el.textContent = msg || "";
+  }
+
+  function render(text) {
+    $("raw").textContent = text;
+    enabled = /(^|\s)ENABLED=1(\s|$)/.test(text);
+
+    var val = text.match(/accelerometer_rotation\s*=\s*(\S+)/);
+    $("value").textContent = val ? val[1] : "?";
+    var daemon = text.match(/^守护\s+(.*)$/m);
+    $("daemon").textContent = daemon ? daemon[1] : "?";
+    var mode = text.match(/MODE=(\w+)/);
+    $("mode").textContent = mode ? mode[1] : "?";
+
+    pill.className = "pill " + (enabled ? "on" : "off");
+    stateText.textContent = enabled ? "锁定中" : "已关闭";
+    toggle.textContent = enabled ? "关闭锁定" : "开启锁定";
+    toggle.className = enabled ? "" : "off";
+    toggle.disabled = busy;
+  }
+
+  window.__narStatus = function (code, out, err) {
+    busy = false;
+    toggle.disabled = false;
+    if (code !== 0) {
+      showError("读取状态失败: " + (err || out || code));
+      return;
+    }
+    showError("");
+    render(out);
+  };
+
+  window.__narToggle = function (code, out, err) {
+    if (code !== 0) {
+      busy = false;
+      toggle.disabled = false;
+      showError("切换失败: " + (err || out || code));
+      return;
+    }
+    ksu.exec(cmd("status"), "__narStatus");
+  };
+
+  function refresh() {
+    ksu.exec(cmd("status"), "__narStatus");
+  }
+
+  toggle.onclick = function () {
+    if (busy) return;
+    busy = true; toggle.disabled = true;
+    showError("");
+    ksu.exec(cmd("toggle"), "__narToggle");
+  };
+
+  $("reload").onclick = function () { showError(""); refresh(); };
+
+  refresh();
+})();
+</script>
+</body>
+</html>
