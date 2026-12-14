@@ -1,6 +1,6 @@
 id=no-autorotate
 name=No Auto-Rotate
-version=1.4.0
-versionCode=140
+version=1.4.1
+versionCode=141
 author=lselisi
-description=把自动旋转开关按在 0 上:开机写一次,之后被改开就压回。WebUI / 音量键 / narctl 免重启切换。只在 OnePlus PJZ110、Android 16、KernelSU 3.3.2 上测试过,别的机器自己判断。
+description=把自动旋转开关压在 0 上。

@@ -7,7 +7,7 @@
 <title>No Auto-Rotate</title>
 <style>
 :root {
-  --bg:#F5F6F8; --card:#FFFFFF; --fg:#1A1A1A; --sub:#6B7280; --hint:#9CA3AF; --line:#E5E7EB;
+  --bg:#F5F6F8; --card:#FFFFFF; --fg:#1A1A1A; --sub:#6B7280; --line:#E5E7EB;
   --accent:#0F766E; --ok:#0D9458; --warn:#C26A00;
   --on-accent:#FFFFFF; --field:#F2F4F6; --ok-tint:#E7F3EE; --warn-tint:#FAF0E0;
   --r-card:20px; --r-panel:14px; --r-btn:12px; --r-pill:999px;
@@ -15,7 +15,7 @@
 }
 @media (prefers-color-scheme: dark) {
   :root {
-    --bg:#121212; --card:#1E1E1E; --fg:#ECECEC; --sub:#A0A7B4; --hint:#6B7280; --line:#2C2F35;
+    --bg:#121212; --card:#1E1E1E; --fg:#ECECEC; --sub:#A0A7B4; --line:#2C2F35;
     --accent:#2DD4BF; --ok:#4ADE80; --warn:#FBBF24;
     --on-accent:#06201D; --field:#26282C; --ok-tint:#1B2E24; --warn-tint:#33291A;
   }
@@ -74,7 +74,6 @@ pre { margin:0; padding:12px 14px; border:1px solid var(--line); border-radius:v
   background:var(--card); font:12px/1.55 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
   color:var(--sub); white-space:pre-wrap; word-break:break-word; }
 
-.hint { margin:14px 6px 0; font-size:12px; line-height:1.6; color:var(--hint); }
 .nope { margin-top:16px; padding:14px 16px; border-radius:var(--r-panel); background:var(--card);
   color:var(--sub); font-size:13px; line-height:1.6; }
 </style>
@@ -107,7 +106,6 @@ pre { margin:0; padding:12px 14px; border:1px solid var(--line); border-radius:v
     </button>
     <div class="panel" id="panel"><div><pre id="raw">—</pre></div></div>
 
-    <p class="hint">音量键：模块页「执行」→ 音量＋ 开关锁定，音量－ 退出</p>
   </div>
 
   <div class="nope" id="nope" hidden>这个页面要从 KernelSU 的模块页进入；当普通网页打开时没法执行命令。</div>

@@ -16,7 +16,7 @@ usage() {
     say "用法: narctl <命令> [参数]"
     say ""
     say "  status                看状态(默认)"
-    say "  keys                  音量键界面: 音量+ 切换, 音量- 结束"
+    say "  keys                  音量键界面: 音量+ 开锁定, 音量- 关锁定"
     say "  on | off              开启 / 关闭锁定,立即生效"
     say "  toggle                在 on / off 之间切换"
     say "  mode lock|once        lock=持续锁定  once=开机设一次就撒手"
