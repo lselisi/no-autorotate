@@ -36,7 +36,6 @@ toggle() {
     else
         nar_conf_set ENABLED 1
         nar_load
-        rm -f "$NF_FREE"
         if nar_start_daemon; then
             nar_apply_rules
             say "→ 锁定已开启:自动旋转已关掉,再打开会被压回"

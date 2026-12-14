@@ -29,7 +29,7 @@
 
 ## 安装
 
-1. 到 Releases 下载 `no-autorotate-v1.3.0.zip`
+1. 到 Releases 下载 `no-autorotate-v1.4.0.zip`
 2. KernelSU 管理器 → 模块 → 从本地安装
 3. 重启
 
@@ -132,7 +132,7 @@ no-autorotate/
 └── META-INF/             安装器占位
 ```
 
-打包：`python tools/build_zip.py` → `no-autorotate-v1.3.0.zip`。
+打包：`python tools/build_zip.py` → `no-autorotate-v1.4.0.zip`。
 
 ## License
 
